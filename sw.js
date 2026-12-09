@@ -1,4 +1,4 @@
-const CACHE = 'nutrition-v18';
+const CACHE = 'nutrition-v19';
 
 self.addEventListener('install', e => {
   self.skipWaiting();

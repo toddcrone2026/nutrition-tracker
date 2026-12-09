@@ -134,6 +134,15 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .edit-chevron{color:var(--text3);font-size:20px;flex-shrink:0;line-height:1}
 .log-item{cursor:pointer}
 .meal-empty{padding:10px 14px;font-size:13px;color:var(--text3)}
+.cp-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 10px;min-height:30px}
+.cp-msg{font-size:12px;font-weight:700;color:var(--text2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cp-btns{display:flex;gap:6px;flex-shrink:0}
+.cp-btn{border:none;border-radius:20px;padding:6px 12px;font-family:var(--font);font-size:12px;font-weight:700;cursor:pointer;background:var(--surface2);color:var(--text1);white-space:nowrap}
+.cp-btn.hot{background:var(--warn);color:#fff}
+.cp-btn:disabled{opacity:.45;cursor:default}
+.cp-check{width:22px;height:22px;border-radius:6px;border:2px solid var(--border);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;color:#fff}
+.cp-check.on{background:var(--primary);border-color:var(--primary)}
+.log-item.cp-on{background:var(--primary-dim)}
 .search-box{position:relative;margin-bottom:12px}
 .search-box input{width:100%;background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:12px 42px 12px 14px;font-family:var(--font);font-size:15px;color:var(--text1);outline:none}
 .search-box input:focus{border-color:var(--primary)}
@@ -522,6 +531,8 @@ function searchLocal(q){const terms=q.toLowerCase().split(/\s+/);return COMMON_F
 function renderCommonFoodCards(list){return list.map((f,i)=>{const idx=COMMON_FOODS.indexOf(f);return`<div class="food-card" onclick="openLocalFood(${idx})"><div style="min-width:0;flex:1"><div class="food-card-name">${f.name}</div><div class="food-card-brand" style="color:var(--text3);font-size:10px">Built-in · per 100g</div></div><div class="food-card-kcal">${f.kcal}<br><span class="food-card-unit">kcal</span></div></div>`}).join('')}
 function openLocalFood(idx){const f=COMMON_FOODS[idx];if(!f)return;pendingFood={name:f.name,brand:'',kcalPer100:f.kcal,carbsPer100:f.carbs,proteinPer100:f.protein,fatPer100:f.fat,fiber:f.fiber,sugar:f.sugar,sodium:f.sodium};showAddSheetFromPending()}
 
+let copySelectMode=false,copyPicked=new Set(),copyClip=null,foodLogDate=null;
+try{const _c=JSON.parse(localStorage.getItem('nt_copy_clip')||'null');if(Array.isArray(_c)&&_c.length)copyClip=_c;}catch(e){}
 let profile=null,userId=null,currentTab='log',selectedDate=todayStr(),foodLog=[],pendingFood=null,searchResults=[],searchTimer=null,targetsCache=null,pendingMeal='Breakfast',pendingEditIdx=-1;
 let hydrationLog=[],hydrationUnit='oz';
 const MEAL_TYPES=['Breakfast','Lunch','Dinner','Snacks'];
@@ -683,13 +694,15 @@ function initApp(){
 function logDocId(date){return`${userId}_${date}`}
 function loadFoodLog(date){
   if(!userId)return;
+  foodLogDate=null;
   db.collection('nutrition_logs').doc(logDocId(date)).get().then(snap=>{
-    foodLog=snap.exists?(snap.data().entries||[]):[];
+    if(date!==selectedDate)return;
+    foodLog=snap.exists?(snap.data().entries||[]):[];foodLogDate=date;
     hydrationLog=snap.exists?(snap.data().hydration||[]):[];
     renderMacroBar();
     if(currentTab==='log')renderLogTab();
     if(currentTab==='summary')renderSummaryTab();
-  }).catch(()=>{foodLog=[]});
+  }).catch(()=>{if(date===selectedDate)foodLog=[]});
 }
 function saveFoodLog(){
   if(!userId)return;
@@ -750,6 +763,7 @@ function renderLogTab(){
   const days=[];
   for(let i=0;i<7;i++){const d=new Date();d.setDate(d.getDate()-i);const s=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');const label=i===0?'Today':i===1?'Yesterday':d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});days.push({s,label})}
   let html=`<div class="section-title">Food Log</div><div class="day-scroll">${days.map(d=>`<button class="day-chip ${d.s===selectedDate?'active':''}" onclick="selectDay('${d.s}')">${d.label}</button>`).join('')}</div>`;
+  html+=renderCopyBar();
   // AI coach button — above Breakfast, tap to get feedback
   if(foodLog.length>0)html+=`<button class="ai-coach-btn" onclick="openAICoach()">🤖 Get AI Fueling Feedback</button>`;
   let totalLogged=0;
@@ -758,14 +772,43 @@ function renderLogTab(){
     const mealCals=entries.reduce((s,e)=>s+Math.round((e.kcalPer||0)*(e.servingQty||1)),0);
     html+=`<div class="meal-card"><div class="meal-hd"><div class="meal-hd-left"><span class="meal-icon">${MEAL_ICONS[meal]||'🍽'}</span><span class="meal-name">${meal}</span><span class="meal-kcal">${mealCals} kcal</span></div><button class="add-btn" onclick="goSearch('${meal}')">+ Add</button></div>`;
     if(entries.length===0){html+=`<div class="meal-empty">No foods logged</div>`}
-    else{entries.forEach(e=>{const gi=foodLog.indexOf(e),cal=Math.round((e.kcalPer||0)*(e.servingQty||1));html+=`<div class="log-item" onclick="editLogEntry(${gi})"><div class="log-item-left"><div class="log-item-name">${e.name}</div><div class="log-item-srv">${e.servingUnit}</div></div><div class="log-item-kcal">${cal} kcal</div><span class="edit-chevron">›</span></div>`})}
+    else{entries.forEach(e=>{const gi=foodLog.indexOf(e),cal=Math.round((e.kcalPer||0)*(e.servingQty||1));const pk=copySelectMode&&copyPicked.has(gi);html+=copySelectMode?`<div class="log-item ${pk?'cp-on':''}" onclick="toggleCopyPick(${gi})"><span class="cp-check ${pk?'on':''}">${pk?'✓':''}</span><div class="log-item-left"><div class="log-item-name">${e.name}</div><div class="log-item-srv">${e.servingUnit}</div></div><div class="log-item-kcal">${cal} kcal</div></div>`:`<div class="log-item" onclick="editLogEntry(${gi})"><div class="log-item-left"><div class="log-item-name">${e.name}</div><div class="log-item-srv">${e.servingUnit}</div></div><div class="log-item-kcal">${cal} kcal</div><span class="edit-chevron">›</span></div>`})}
     html+=`</div>`;
   });
   if(totalLogged===0)html+=`<div class="empty"><div class="empty-icon">🥗</div><div class="empty-msg">Tap "+ Add" to log your first meal</div><div class="empty-sub">Search foods and track your macros</div></div>`;
   c.innerHTML=html;
 }
+function renderCopyBar(){
+  const isToday=selectedDate===todayStr();let msg='',btns='';
+  if(copyClip&&copyClip.length){const n=copyClip.length;msg=`📋 ${n} item${n>1?'s':''} copied${isToday?'':' — go to Today'}`;btns=`<button class="cp-btn" onclick="clearCopyClip()">Cancel</button>`+(isToday?`<button class="cp-btn hot" onclick="pasteCopyClip()">Paste</button>`:'');}
+  else if(copySelectMode){const n=copyPicked.size,k=[...copyPicked].reduce((s,i)=>s+(foodLog[i]?Math.round((foodLog[i].kcalPer||0)*(foodLog[i].servingQty||1)):0),0);msg=n?`${n} selected · ${k} kcal`:'Tap foods to select';btns=`<button class="cp-btn" onclick="toggleCopySelect()">Done</button><button class="cp-btn ${n?'hot':''}" onclick="copyPickedItems()" ${n?'':'disabled'}>Copy</button>`;}
+  else if(foodLog.length){btns=`<button class="cp-btn" onclick="toggleCopySelect()">Select</button>`;}
+  else return '';
+  return `<div class="cp-bar"><span class="cp-msg">${msg}</span><div class="cp-btns">${btns}</div></div>`;
+}
+function toggleCopySelect(){copySelectMode=!copySelectMode;copyPicked.clear();renderLogTab();}
+function toggleCopyPick(i){if(!foodLog[i])return;copyPicked.has(i)?copyPicked.delete(i):copyPicked.add(i);renderLogTab();}
+function copyPickedItems(){
+  if(foodLogDate!==selectedDate){showToast('Still loading — try again');return;}
+  const items=[...copyPicked].sort((a,b)=>a-b).map(i=>foodLog[i]).filter(Boolean).map(e=>{const c=JSON.parse(JSON.stringify(e));delete c.source;return c;});
+  if(!items.length)return;
+  copyClip=items;copySelectMode=false;copyPicked.clear();
+  try{localStorage.setItem('nt_copy_clip',JSON.stringify(items));}catch(e){}
+  renderLogTab();showToast(selectedDate===todayStr()?`Copied ${items.length} item${items.length>1?'s':''}`:'Copied — go to Today');
+}
+function clearCopyClip(){copyClip=null;try{localStorage.removeItem('nt_copy_clip');}catch(e){}renderLogTab();}
+function pasteCopyClip(){
+  if(!copyClip||!copyClip.length)return;
+  if(selectedDate!==todayStr()){showToast('Go to Today to paste');return;}
+  if(foodLogDate!==selectedDate){showToast('Still loading — try again');return;}
+  const items=copyClip.map(e=>{const c=JSON.parse(JSON.stringify(e));if(!MEAL_TYPES.includes(c.meal))c.meal='Snacks';return c;});
+  items.forEach(c=>foodLog.push(c));
+  const meals=MEAL_TYPES.filter(m=>items.some(c=>c.meal===m));
+  copyClip=null;try{localStorage.removeItem('nt_copy_clip');}catch(e){}
+  saveFoodLog();renderLogTab();showToast(`Pasted ${items.length} into ${meals.join(', ')}`);
+}
 function goSearch(meal){pendingMeal=meal;switchTab('search')}
-function selectDay(date){selectedDate=date;updateHeaderDate();loadFoodLog(date);if(currentTab==='hydration')setTimeout(renderHydrationTab,300);}
+function selectDay(date){selectedDate=date;copyPicked.clear();updateHeaderDate();loadFoodLog(date);if(currentTab==='hydration')setTimeout(renderHydrationTab,300);}
 function deleteLogEntry(idx){foodLog.splice(idx,1);saveFoodLog();renderLogTab();renderMacroBar();showToast('Removed')}
 function editLogEntry(idx){
   const e=foodLog[idx];
@@ -1652,7 +1695,7 @@ async function sendNutCoachMsg(){
 }
 
 // What's New banner
-const WN_VERSION_N = 'nutrition-wn-v2';
+const WN_VERSION_N = 'nutrition-wn-v3';
 function showWhatsNew(){
   try{if(localStorage.getItem(WN_VERSION_N))return;}catch(e){}
   var el=document.getElementById('wn-overlay');
@@ -1693,27 +1736,11 @@ function closeWhatsNew(){
     </div>
     <div class="wn-items">
       <div class="wn-item">
-        <div class="wn-item-icon">🤖</div>
+        <div class="wn-item-icon">📋</div>
         <div class="wn-item-body">
-          <div class="wn-item-name">AI Nutrition Coach</div>
-          <div class="wn-where">Coach tab</div>
-          <div class="wn-item-desc">Ask about macros, meal timing, supplements, and get a personalized nutrition plan built around your goals.</div>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-item-icon">📷</div>
-        <div class="wn-item-body">
-          <div class="wn-item-name">Barcode Scanner</div>
-          <div class="wn-where">Search → scan icon</div>
-          <div class="wn-item-desc">Instantly look up any packaged food — just tap the scan icon in the Search tab and point your camera at the barcode.</div>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-item-icon">⭐</div>
-        <div class="wn-item-body">
-          <div class="wn-item-name">Favorites</div>
-          <div class="wn-where">Search → ⭐ on any food</div>
-          <div class="wn-item-desc">Save foods you eat often for lightning-fast logging. Tap the star next to any search result to add it to your favorites list.</div>
+          <div class="wn-item-name">Copy &amp; Paste Foods</div>
+          <div class="wn-where">Log tab → Select</div>
+          <div class="wn-item-desc">Tap Select on any day, tick foods from any meal, and tap Copy. Go to Today and tap Paste — each food lands back in the meal it came from.</div>
         </div>
       </div>
     </div>
