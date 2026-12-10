@@ -1696,7 +1696,7 @@ async function sendNutCoachMsg(){
 }
 
 // What's New banner
-const WN_VERSION_N = 'nutrition-wn-v3';
+const WN_VERSION_N = 'nutrition-wn-v4';
 function showWhatsNew(){
   try{if(localStorage.getItem(WN_VERSION_N))return;}catch(e){}
   var el=document.getElementById('wn-overlay');
@@ -1737,12 +1737,13 @@ function closeWhatsNew(){
     </div>
     <div class="wn-items">
       <div class="wn-item">
-        <div class="wn-item-icon">📋</div>
+        <div class="wn-item-icon">🔑</div>
         <div class="wn-item-body">
-          <div class="wn-item-name">Copy &amp; Paste Foods</div>
-          <div class="wn-where">Log tab → Select</div>
-          <div class="wn-item-desc">Tap Select on any day, tick foods from any meal, and tap Copy. Go to Today and tap Paste — each food lands back in the meal it came from.</div>
+          <div class="wn-item-name">AI Coach Key</div>
+          <div class="wn-where">Settings → AI Coach</div>
+          <div class="wn-item-desc">Paste your Claude API key in Settings to turn on the coach and the label scanner. It is saved on this device only.</div>
         </div>
+      </div>
       </div>
     </div>
     <div class="wn-footer">
